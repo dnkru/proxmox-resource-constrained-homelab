@@ -2,10 +2,27 @@
 
 A self-hosted virtualization lab built on a 2012 Dell OptiPlex 7010 with only 4 GB of RAM. The goal: run real network and monitoring services on very limited hardware by using lightweight LXC containers instead of full virtual machines.
 
-**Latest milestone (2026-12-20):** validated offline backups of both containers and completed an isolated Pi-hole recovery test on a separate physical disk. The archive restored in **38.984 s** and the container start command completed in **3.260 s**.
+## Project at a glance
+
+This is a personal hands-on IT infrastructure project focused on practical systems administration, troubleshooting, and disaster recovery under hardware constraints.
+
+| Skill demonstrated | Evidence |
+|---|---|
+| Linux and virtualization | Proxmox VE, Debian 13, two unprivileged LXC containers |
+| Networking and DNS troubleshooting | Static IP addressing, DHCP conflict prevention, Pi-hole DNS verification |
+| Container administration | Docker Engine, Docker Compose and persistent Uptime Kuma data |
+| Monitoring | ICMP reachability and HTTP dashboard checks |
+| Backup and recovery | Stop-mode backups, offline USB copies, SHA-256 verification and an isolated Pi-hole restore |
+| Technical documentation | Rebuild and recovery runbooks, troubleshooting records and screenshots |
+
+**Latest milestone (2026-12-20):** validated offline backups of both containers and completed an isolated Pi-hole recovery test on a separate physical disk. The archive restored in **38.984 s** and the container start command completed in **3.260 s**. These measurements are not end-to-end service recovery time.
+
+### Explore the documentation
 
 - [Initial build and rebuild runbook](RUNBOOK.md)
 - [Backup and disaster recovery runbook](docs/RECOVERY-RUNBOOK.md)
+- [Troubleshooting and fixes](#problems-and-fixes)
+- [Screenshots and evidence](#screenshots)
 
 ## Hardware
 
