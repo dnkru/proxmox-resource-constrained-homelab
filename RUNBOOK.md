@@ -223,10 +223,9 @@ Snapshots are not available because `storage1tb` is a plain directory (ext4). Us
 
 Limitation: these backups sit on the same drive as the containers. They protect against bad configs and updates, not drive failure. Copy them to another device periodically.
 
-### Restore test
-1. Select a backup under **storage1tb, Backups** and click **Restore**.
-2. Restore to a new container ID (for example `199`) so the working container is untouched. If asked, do **not** start it on the same IP at the same time as the original (an address conflict).
-3. Confirm the restored container starts, then delete the test container.
+### Verified recovery procedure
+
+As of December 20, 2026, both container backups were copied to USB and verified with SHA-256. Pi-hole was successfully restored from that copy to a new, network-isolated container on `local-lvm`. Follow the dedicated [backup and disaster recovery runbook](docs/RECOVERY-RUNBOOK.md) for commands, isolation checks, observed timings, service validation and cleanup. Never start a restored copy on the production network with a duplicate address or overwrite the live container during a drill.
 
 ## 9. Troubleshooting
 

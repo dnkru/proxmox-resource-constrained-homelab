@@ -2,13 +2,18 @@
 
 A self-hosted virtualization lab built on a 2012 Dell OptiPlex 7010 with only 4 GB of RAM. The goal: run real network and monitoring services on very limited hardware by using lightweight LXC containers instead of full virtual machines.
 
+**Latest milestone (2026-12-20):** validated offline backups of both containers and completed an isolated Pi-hole recovery test on a separate physical disk. The archive restored in **38.984 s** and the container start command completed in **3.260 s**.
+
+- [Initial build and rebuild runbook](RUNBOOK.md)
+- [Backup and disaster recovery runbook](docs/RECOVERY-RUNBOOK.md)
+
 ## Hardware
 
 | Component | Detail |
 |---|---|
 | Machine | Dell OptiPlex 7010 (2012) |
-| CPU | Intel Core i3 |
-| RAM | 4 GB DDR3 |
+| CPU | Intel Core i3-3240 (2 cores / 4 threads, 3.40 GHz, VT-x) |
+| RAM | 4 GB DDR3-1600 installed (32 GB upgrade pending validation) |
 | Boot / OS drive | 500 GB HDD (Proxmox VE, ext4) |
 | Storage drive | 1 TB HDD (`storage1tb`, ext4 directory) |
 | Network | Wired Ethernet to an Xfinity gateway |
@@ -17,11 +22,11 @@ A self-hosted virtualization lab built on a 2012 Dell OptiPlex 7010 with only 4 
 
 | Address | Role | Type | Resources |
 |---|---|---|---|
-| 10.0.0.34 | Proxmox VE 9.2 host | Bare metal | n/a |
+| 10.0.0.34 | Proxmox VE 9.2.28 host | Bare metal | n/a |
 | 10.0.0.35 | Pi-hole (DNS filtering) | LXC 100 (Debian 13) | 1 core, 512 MiB RAM, 4 GiB disk |
 | 10.0.0.36 | Docker host + Uptime Kuma | LXC 101 (Debian 13) | 1 core, 1 GiB RAM, 16 GiB disk |
 
-Fixed addresses sit below the router's DHCP pool (which starts at 10.0.0.100), so they can never conflict with a device that gets an automatic address.
+Fixed addresses sit below the router's DHCP pool (which starts at 10.0.0.100), reducing the risk of DHCP conflicts. Other manually configured addresses can still collide.
 
 ### Layer diagram
 
@@ -49,8 +54,8 @@ flowchart BT
 3. **Storage.** Formatted the 1 TB drive as an ext4 directory and used it for container disks, templates, and backups.
 4. **Pi-hole** in an unprivileged LXC container for network-level DNS filtering, with query logging on.
 5. **Docker** in an unprivileged LXC container (with nesting and keyctl enabled), installed from Docker's official apt repository.
-6. **Uptime Kuma** (Docker Compose, SQLite) monitoring the Proxmox host, the Pi-hole DNS service, and the Pi-hole web dashboard.
-7. **Backups.** Stop-mode backups of both containers with zstd compression.
+6. **Uptime Kuma** (Docker Compose, SQLite) monitoring host/Pi-hole reachability and the Pi-hole web dashboard. Ping alone does not establish functional DNS health.
+7. **Backups and recovery.** Stop-mode backups of both containers with zstd compression, SHA-256 verification on removable USB storage, and an isolated restore of Pi-hole to a separate disk.
 
 ## Verification
 
@@ -63,6 +68,27 @@ flowchart BT
 - `docker run hello-world` succeeds inside the container.
 - All three Uptime Kuma monitors report up.
 
+## Backup and disaster recovery — December 20, 2026
+
+With the original 4 GB of RAM, I refreshed both LXC backups, tested their compressed archives, generated SHA-256 checksums, copied the files over SSH/SCP to USB storage, and verified the checksums directly on the USB. I then copied the Pi-hole archive back from USB, verified it again, and restored it to temporary CT 199 on `local-lvm` (the separate 500 GB boot drive). I removed its network interface before starting it to avoid a duplicate IP, disabled automatic startup, and validated the recovered service locally.
+
+| Measurement | Verified result |
+|---|---:|
+| Pi-hole (CT 100) backup | 307.2 MiB; 31 s |
+| Docker (CT 101) backup | 1.44 GiB; 83 s |
+| USB SHA-256 verification | Both archives matched |
+| Pi-hole archive restoration | 38.984 s |
+| Container start command | 3.260 s |
+| Combined restore + start command time | 42.244 s |
+| Local DNS query | `pi.hole` → `127.0.0.1`, NOERROR, 0 ms reported |
+| Cleanup | Temporary CT and logical volume removed; CT 100 and CT 101 still running |
+
+The recovery test confirmed Debian boot, isolated loopback networking, Pi-hole FTL active, TCP/UDP port 53 listening, blocking enabled, configuration/database files present, and a successful local DNS query. The CLI initially failed when invoked without its absolute path; `/usr/local/bin/pihole status` worked. This was an invocation/PATH issue, not a failed restore.
+
+The measured 42.244 seconds covers archive restoration and the container start command only, not full service recovery time, USB transfer, or client cutover. The isolated test does not demonstrate upstream DNS or blocking a real external domain, production network failover, database integrity beyond observed files/service behavior, a Docker restore, or a guaranteed recovery time. Backup jobs briefly stopped the original guests; the isolated recovery itself did not replace them.
+
+See [the recovery runbook](docs/RECOVERY-RUNBOOK.md) for the reproducible procedure, safety checkpoints, and observed evidence.
+
 ## Problems and fixes
 
 | Problem | Cause | Fix |
@@ -73,20 +99,24 @@ flowchart BT
 | Snapshots unavailable | Directory storage cannot snapshot container disks | Used full container backups instead |
 | Router cannot hand out custom DNS | The Xfinity gateway does not expose a DNS setting | Set Pi-hole as DNS manually on individual devices |
 | Risk of IP conflicts | Fixed addresses were inside the DHCP range | Moved the DHCP pool start to 10.0.0.100 |
+| Restored Pi-hole CLI failed via direct `pct exec` | Invocation did not locate the executable | Used `/usr/local/bin/pihole status`; verified DNS locally |
 
 ## Design decisions
 
 - **LXC over VMs:** containers share the host kernel, so each service costs a fraction of the RAM a VM would.
-- **Unprivileged containers:** a container breakout would land as an unprivileged user, not root.
+- **Unprivileged containers:** user namespace mapping reduces host-root exposure; this is not the same isolation as a VM.
 - **Pi-hole is a single point of failure for devices that use it.** If the host is off, those devices lose DNS. Accepted for a home lab.
-- **Backups live on the same drive as the containers.** They protect against bad configs and updates, not drive failure.
+- **Local backups share the container drive.** Verified offline USB copies add an independent recovery source; one USB drive is not a complete long-term backup strategy.
 
 ## Next steps
 
-- Copy backups to an external drive
-- Add more RAM (the board supports up to 16 GB)
-- Add more monitored services and alerts in Uptime Kuma
-- Document a restore procedure and test it
+- [x] Copy both backups to USB and verify SHA-256 checksums.
+- [x] Test an isolated Pi-hole restore and document results.
+- [ ] Configure scheduled backups and retention; periodically refresh an independent copy.
+- [ ] Test Docker/Uptime Kuma recovery.
+- [ ] Validate the pending 32 GB RAM upgrade (Dell's original documented system limit is 16 GB; firmware reports 32 GB capacity, actual installation and stability are not yet verified).
+- [ ] Add a functional DNS monitor and alerts in Uptime Kuma.
+- [ ] Review storage health and access/security hardening.
 
 ## Screenshots
 
